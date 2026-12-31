@@ -1,0 +1,11 @@
+.env*
+!.env.example
+private/
+state/
+*.key
+*.pem
+*.sqlite*
+*.db
+*.log
+*.bak
+__pycache__/

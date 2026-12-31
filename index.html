@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Home server</title>
+<style>
+body{background:#102828;color:#edf9ed;font:18px system-ui;margin:8vh auto;padding:0 6vw;max-width:850px}
+h1{font-size:clamp(36px,7vw,64px);letter-spacing:-.05em}
+nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+a{background:#1a3938;color:inherit;padding:20px;text-decoration:none;border:1px solid #40605a;border-radius:10px}
+a:is(:hover,:focus){border-color:#bcf297;color:#bcf297}
+small{display:block;color:#a1cbc1;margin-top:10px}
+</style>
+<h1>Home server</h1>
+<p>Open services through their forwarded ports.</p>
+<nav aria-label="Services"></nav>
+<script>
+const services = {8123:"Home Assistant",8096:"Jellyfin",2283:"Immich",5055:"Seerr",8989:"Sonarr",7878:"Radarr",9696:"Prowlarr",6767:"Bazarr",9092:"Transmission",9090:"Cockpit"};
+for (const [port, name] of Object.entries(services)) {
+  const link = document.createElement("a");
+  link.href = "http" + "://127.0.0.1:" + port;
+  link.textContent = name;
+  const label = document.createElement("small");
+  label.textContent = "Port " + port;
+  link.append(label);
+  document.querySelector("nav").append(link);
+}
+</script></html>

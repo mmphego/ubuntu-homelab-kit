@@ -1,0 +1,17 @@
+[global]
+    server role = standalone server
+    map to guest = Never
+    interfaces = lo tailscale0
+    bind interfaces only = yes
+    disable netbios = yes
+    smb ports = 445
+    server min protocol = SMB3_00
+    server smb encrypt = required
+
+[media]
+    path = /srv/lab/media/library
+    browseable = no
+    guest ok = no
+    read only = yes
+    valid users = smb-reader
+    follow symlinks = no

@@ -1,0 +1,62 @@
+x-user: &user
+  PUID: ${PUID}
+  PGID: ${PGID}
+  TZ: ${TZ}
+x-media: &media
+  type: bind
+  source: ${MEDIA_ROOT:?Set MEDIA_ROOT}/library
+  target: /library
+  bind: {create_host_path: false}
+x-downloads: &downloads
+  type: bind
+  source: ${MEDIA_ROOT:?Set MEDIA_ROOT}/downloads
+  target: /downloads
+  bind: {create_host_path: false}
+services:
+  jellyfin:
+    image: jellyfin/jellyfin:latest
+    user: "${PUID}:${PGID}"
+    cpu_shares: 16384
+    ports: ["127.0.0.1:8096:8096"]
+    environment:
+      TZ: ${TZ}
+    volumes:
+      - ./state/jellyfin/config:/config
+      - ./state/jellyfin/cache:/cache
+      - <<: *media
+        read_only: true
+  transmission:
+    image: lscr.io/linuxserver/transmission:latest
+    environment:
+      <<: *user
+      USER: downloader
+      PASS: ${TRANSMISSION_PASSWORD:?Run ./lab init}
+    ports: ["127.0.0.1:9092:9091"]
+    volumes: ["./state/transmission:/config", *downloads]
+  radarr:
+    image: lscr.io/linuxserver/radarr:latest
+    environment: *user
+    ports: ["127.0.0.1:7878:7878"]
+    volumes: ["./state/radarr:/config", *media, *downloads]
+  sonarr:
+    image: lscr.io/linuxserver/sonarr:latest
+    environment: *user
+    ports: ["127.0.0.1:8989:8989"]
+    volumes: ["./state/sonarr:/config", *media, *downloads]
+  bazarr:
+    image: lscr.io/linuxserver/bazarr:latest
+    environment: *user
+    ports: ["127.0.0.1:6767:6767"]
+    volumes: ["./state/bazarr:/config", *media]
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    environment: *user
+    ports: ["127.0.0.1:9696:9696"]
+    volumes: ["./state/prowlarr:/config"]
+  seerr:
+    image: ghcr.io/seerr-team/seerr:latest
+    init: true
+    ports: ["127.0.0.1:5055:5055"]
+    volumes: ["seerr:/app/config"]
+volumes:
+  seerr:

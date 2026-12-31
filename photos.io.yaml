@@ -1,0 +1,9 @@
+services:
+  database:
+    blkio_config:
+      device_read_iops:
+        - {path: "${ROOT_DEVICE}", rate: 40}
+  immich-machine-learning:
+    blkio_config:
+      device_read_iops:
+        - {path: "${ROOT_DEVICE}", rate: 50}

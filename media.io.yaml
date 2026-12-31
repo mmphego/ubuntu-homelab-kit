@@ -1,0 +1,9 @@
+services:
+  radarr:
+    blkio_config:
+      device_read_iops:
+        - {path: "${ROOT_DEVICE}", rate: 20}
+  sonarr:
+    blkio_config:
+      device_read_iops:
+        - {path: "${ROOT_DEVICE}", rate: 20}

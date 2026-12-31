@@ -1,0 +1,51 @@
+services:
+  immich-server:
+    image: ghcr.io/immich-app/immich-server:v4.0.1
+    cpu_shares: 8192
+    environment:
+      DB_HOSTNAME: database
+      REDIS_HOSTNAME: redis
+      DB_USERNAME: postgres
+      DB_PASSWORD: ${DB_PASSWORD:?Run ./lab init}
+      DB_DATABASE_NAME: immich
+      TZ: ${TZ}
+    ports: ["127.0.0.1:2283:2283"]
+    volumes:
+      - type: bind
+        source: ${PHOTO_ROOT:?Set PHOTO_ROOT}/library
+        target: /data
+        bind: {create_host_path: false}
+      - cache:/cache
+    depends_on:
+      redis: {condition: service_healthy}
+      database: {condition: service_healthy}
+      immich-machine-learning: {condition: service_started}
+  immich-machine-learning:
+    image: ghcr.io/immich-app/immich-machine-learning:v4.0.1
+    cpu_shares: 8192
+    cpus: 0.8
+    volumes: ["models:/cache"]
+  redis:
+    image: docker.io/valkey/valkey:9@sha256:3add1a336a920ea54770a001ab6feb3da5fceea96a40373a3a2cd469b815f0b7
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli ping | grep -q PONG"]
+      interval: 10s
+    volumes: ["queue:/data"]
+  database:
+    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0
+    shm_size: 128mb
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: immich
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Run ./lab init}
+      POSTGRES_INITDB_ARGS: --data-checksums
+    volumes: ["database:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "immich"]
+      interval: 10s
+      retries: 20
+volumes:
+  database:
+  queue:
+  models:
+  cache:

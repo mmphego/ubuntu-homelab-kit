@@ -1,0 +1,23 @@
+{
+  "groups": {
+    "group:lab-operators": ["operator@example.com"]
+  },
+  "tagOwners": {
+    "tag:lab-host": ["group:lab-operators"]
+  },
+  "grants": [
+    {
+      "src": ["group:lab-operators"],
+      "dst": ["tag:lab-host"],
+      "ip": ["tcp:22", "tcp:445"]
+    }
+  ],
+  "ssh": [
+    {
+      "action": "check",
+      "src": ["group:lab-operators"],
+      "dst": ["tag:lab-host"],
+      "users": ["lab-admin"]
+    }
+  ]
+}

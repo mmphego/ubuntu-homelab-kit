@@ -1,0 +1,10 @@
+[Unit]
+Description=TigerVNC virtual XFCE desktop
+
+[Service]
+Type=simple
+User=lab-admin
+ExecStart=/usr/bin/tigervncserver :1 -fg -localhost yes -SecurityTypes VncAuth -- xfce
+
+[Install]
+WantedBy=multi-user.target

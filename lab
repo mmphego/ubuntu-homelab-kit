@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Start independent Compose projects with verified data mounts."""
+import argparse
+import os
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import sys
+import urllib.request
+
+BASE = Path(__file__).resolve().parent
+ENV = BASE / ".env"
+STACKS = ("core", "media", "photos")
+PROBES = {
+    "core": [(8123, "/"), (8080, "/")],
+    "media": [(8096, "/health"), (8989, "/ping"), (7878, "/ping"), (9696, "/ping")],
+    "photos": [(2283, "/api/server/ping")],
+}
+
+
+def require(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def settings(path):
+    result = {}
+    for line in path.read_text().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        key, sep, value = line.partition("=")
+        require(sep and key not in result and re.fullmatch(r"[A-Za-z0-9_./:+-]*", value),
+                f"Invalid or duplicate setting {key}. Use simple unquoted values.")
+        result[key] = value
+    return result
+
+
+def init():
+    values = settings(BASE / ".env.example")
+    values.update(PUID=os.getuid(), PGID=os.getgid(), DB_PASSWORD=secrets.token_hex(24),
+                  TRANSMISSION_PASSWORD=secrets.token_hex(24))
+    os.umask(0o077)
+    with ENV.open("x") as output:
+        for key, value in values.items():
+            print(f"{key}={value}", file=output)
+    print("Created private .env. Set the storage UUIDs before starting media or photos.")
+
+
+def capture(*args):
+    return subprocess.check_output(args, text=True, timeout=30).strip()
+
+
+def verify_storage(stack, env):
+    prefix = "MEDIA" if stack == "media" else "PHOTO"
+    root = Path(env[prefix + "_ROOT"])
+    uuid = env[prefix + "_UUID"]
+    require(re.fullmatch(r"[A-Za-z0-9-]+", uuid), f"Set {prefix}_UUID in .env")
+    device = Path("/dev/disk/by-uuid") / uuid
+    require(device.is_block_device(), f"Waiting for volume {uuid}")
+    require(root.is_absolute() and root.resolve(strict=True) == root and root != Path("/"),
+            f"Use an absolute mount path without symlinks: {root}")
+    number = root.stat().st_dev
+    require(number == device.stat().st_rdev and number != Path("/").stat().st_dev,
+            f"Wrong device at {root}")
+    rows = capture("findmnt", "-rn", "-M", str(root), "-o", "UUID,OPTIONS").splitlines()
+    require(any(row.split()[0] == uuid and "rw" in row.split()[-1].split(",") for row in rows),
+            f"Expected a writable mount with UUID {uuid} at {root}")
+    for part in (["library", "downloads"] if stack == "media" else ["library"]):
+        directory = root / part
+        require(directory.is_dir() and directory.resolve() == directory and
+                directory.stat().st_dev == number, f"Missing or unsafe directory {directory}")
+    print(f"Verified {stack} mount at {root}", flush=True)
+
+
+def disk_path(value):
+    disk = Path(value)
+    require(value.startswith("/dev/disk/by-id/") and disk.is_block_device(),
+            "Use a whole-disk /dev/disk/by-id link for ROOT_DEVICE")
+    require(capture("lsblk", "-rdno", "TYPE", value) == "disk", "ROOT_DEVICE must be a disk")
+    root = Path("/").stat().st_dev
+    numbers = capture("lsblk", "-rno", "MAJ:MIN", value).splitlines()
+    require(f"{os.major(root)}:{os.minor(root)}" in numbers, "ROOT_DEVICE does not back /")
+    return str(disk.resolve())
+
+
+def health(stack):
+    for port, path in PROBES[stack]:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=20) as reply:
+            if port == 8096:
+                require(reply.read(80).strip() == b"Healthy", "Jellyfin still starting")
+            print(f"Port {port} HTTP {reply.status}", flush=True)
+
+
+def verify_binds(stack, cmd, env):
+    if stack == "core":
+        return
+    if stack == "photos":
+        binds = {"immich-server": ["/data"]}
+        root = Path(env["PHOTO_ROOT"])
+    else:
+        binds = {"sonarr": ["/library", "/downloads"], "radarr": ["/library", "/downloads"],
+                 "jellyfin": ["/library"], "bazarr": ["/library"], "transmission": ["/downloads"]}
+        root = Path(env["MEDIA_ROOT"])
+    for service, paths in binds.items():
+        for path in paths:
+            host = root / ("library" if path == "/data" else path.lstrip("/"))
+            info = host.stat()
+            actual = capture(*cmd, "exec", "-T", service, "stat", "-c", "%d:%i", path)
+            require(actual == f"{info.st_dev}:{info.st_ino}", f"Stale mount in {service} at {path}")
+    print("Live storage bindings match the host", flush=True)
+
+
+def compose(stack, action, env):
+    print(f"{stack} / {action}", flush=True)
+    cmd = ["docker", "--host", "unix:///var/run/docker.sock", "compose", "--env-file", str(ENV), "-p", "lab-" + stack, "-f", stack + ".yaml"]
+    if stack != "core" and action in ("up", "check"):
+        verify_storage(stack, env)
+    if stack != "core" and env["ROOT_DEVICE"] and action in ("validate", "up"):
+        if action == "up":
+            env["ROOT_DEVICE"] = disk_path(env["ROOT_DEVICE"])
+        cmd.extend(["-f", stack + ".io.yaml"])
+    args = {"validate": ["config", "--quiet"], "up": ["up", "-d", "--wait", "--wait-timeout", "300"],
+            "stop": ["stop"], "check": ["ps", "-a"]}[action]
+    os.environ.update(env)
+    subprocess.run(cmd + args, check=True)
+    if action in ("up", "check"):
+        verify_binds(stack, cmd, env)
+    if action == "check":
+        expected = set(capture(*cmd, "config", "--services").splitlines())
+        active = set(capture(*cmd, "ps", "--status", "running", "--services").splitlines())
+        require(expected == active, f"Service mismatch. Missing: {sorted(expected-active)}")
+
+        health(stack)
+
+
+def main():
+    os.chdir(BASE)
+    os.umask(0o077)
+    for name in list(os.environ):
+        if name.startswith("COMPOSE_") or name in ("DOCKER_CONTEXT", "DOCKER_HOST", "DOCKER_TLS_VERIFY"):
+            del os.environ[name]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["init", "validate", "up", "stop", "check"])
+    parser.add_argument("stack", nargs="?", choices=STACKS)
+    args = parser.parse_args()
+    if args.action == "init":
+        return init()
+    require(ENV.is_file(), "First run ./lab init")
+    env = settings(ENV)
+    require(env.keys() == settings(BASE / ".env.example").keys(), "Check .env keys against .env.example")
+    if args.action == "validate":
+        for stack in STACKS:
+            compose(stack, args.action, env.copy())
+        return
+    require(args.stack, "Choose core, media or photos")
+    if args.action == "up" and args.stack == "media":
+        for directory in ("jellyfin/config", "jellyfin/cache", "sonarr", "radarr",
+                          "bazarr", "prowlarr", "transmission"):
+            (BASE / "state" / directory).mkdir(parents=True, exist_ok=True)
+    compose(args.stack, args.action, env)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        sys.exit(f"Failed: {error}")

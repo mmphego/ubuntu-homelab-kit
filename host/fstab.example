@@ -1,0 +1,4 @@
+# Replace both example UUIDs with the actual filesystem UUIDs.
+# This example assumes each filesystem is ext4.
+UUID=00000000-0000-4000-8000-000000000001 /srv/lab/media  ext4 defaults,nosuid,nodev,nofail,x-systemd.device-timeout=10s 0 2
+UUID=00000000-0000-4000-8000-000000000002 /srv/lab/photos ext4 defaults,nosuid,nodev,nofail,x-systemd.device-timeout=10s 0 2

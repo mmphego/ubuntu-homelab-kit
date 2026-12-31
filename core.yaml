@@ -1,0 +1,16 @@
+services:
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:stable
+    restart: unless-stopped
+    cpu_shares: 32768
+    environment:
+      TZ: ${TZ}
+    ports: ["127.0.0.1:8123:8123"]
+    volumes: ["ha:/config"]
+  dashboard:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    ports: ["127.0.0.1:8080:80"]
+    volumes: ["./index.html:/usr/share/nginx/html/index.html:ro"]
+volumes:
+  ha:

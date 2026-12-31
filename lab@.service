@@ -1,0 +1,17 @@
+[Unit]
+Description=Home server Compose project %i
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=%h/ubuntu-homelab-kit
+ExecStart=%h/ubuntu-homelab-kit/lab up %i
+ExecStop=%h/ubuntu-homelab-kit/lab stop %i
+TimeoutStartSec=15min
+TimeoutStopSec=3min
+Restart=on-failure
+RestartSec=60s
+
+[Install]
+WantedBy=default.target
